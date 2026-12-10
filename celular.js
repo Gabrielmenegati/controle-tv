@@ -39,10 +39,12 @@ var Celular = (function () {
     var k = key.length > 64 ? sha256(key) : key.slice(); while (k.length < 64) k.push(0);
     return sha256(k.map(function (x) { return x ^ 0x5c; }).concat(sha256(k.map(function (x) { return x ^ 0x36; }).concat(msg))));
   }
+  /* Construção padrão: HMAC-SHA256 como função pseudoaleatória em modo contador (cifra) + HMAC-SHA256 do resultado (selo),
+     "cifra-depois-sela" com subchaves separadas. (AES-GCM do Web Crypto não está disponível de forma confiável no Tizen 4.) */
   function stream(key, nonce, data) {
     var out = [];
     for (var i = 0, blk = 0; i < data.length; blk++) {
-      var ks = sha256(key.concat(nonce, [(blk >>> 24) & 255, (blk >>> 16) & 255, (blk >>> 8) & 255, blk & 255]));
+      var ks = hmac(key, nonce.concat([(blk >>> 24) & 255, (blk >>> 16) & 255, (blk >>> 8) & 255, blk & 255]));
       for (var j = 0; j < 32 && i < data.length; j++, i++) out.push(data[i] ^ ks[j]);
     }
     return out;
@@ -56,16 +58,18 @@ var Celular = (function () {
   function rnd(n) { var a = new Uint8Array(n); crypto.getRandomValues(a); return Array.prototype.slice.call(a); }
   /* Mensagem = nonce(12) + dados cifrados + selo(16). Uma subchave cifra, outra sela; o selo também cobre o canal,
      então a mensagem só vale para esta TV e esta sessão. O texto vai completado até 512 bytes para não revelar o tamanho da senha. */
+  var MAXB = 3000; // bytes; em base64 dá ~4000 caracteres, abaixo do limite de 4096 do ntfy.sh
   function keys(key) { return { e: hmac(key, utf8('cifra')), m: hmac(key, utf8('selo')) }; }
   function open(key, msg, topic) {
     var b; try { b = b64d(msg); } catch (e) { return null; }
-    if (b.length < 29 || b.length > 3000) return null;
+    if (b.length < 29 || b.length > MAXB) return null;
     var k = keys(key), nonce = b.slice(0, 12), ct = b.slice(12, b.length - 16), tag = b.slice(b.length - 16);
     if (!eq(hmac(k.m, utf8(topic).concat(nonce, ct)).slice(0, 16), tag)) return null;
     try { return JSON.parse(fromUtf8(stream(k.e, nonce, ct)).replace(/\s+$/, '')); } catch (e) { return null; }
   }
   function seal(key, obj, topic) {
-    var pt = utf8(JSON.stringify(obj)); while (pt.length < 512) pt.push(32);
+    var pt = utf8(JSON.stringify(obj)); if (pt.length + 28 > MAXB) return null; // grande demais para uma mensagem
+    while (pt.length < 512) pt.push(32);
     var k = keys(key), nonce = rnd(12), ct = stream(k.e, nonce, pt);
     return b64e(nonce.concat(ct, hmac(k.m, utf8(topic).concat(nonce, ct)).slice(0, 16)));
   }
@@ -188,7 +192,7 @@ var Celular = (function () {
             if (!ev || ev.event !== 'message' || seen[ev.id]) continue;
             seen[ev.id] = 1; since = ev.id; n++;
             var data = clean(open(key, String(ev.message || '').trim(), topic));
-            if (data) { stop(); onList(data); return; }
+            if (data) { stop(); onList(data, reply); return; }
             if (onStatus && Date.now() - badShown > 10000) { badShown = Date.now(); onStatus('Chegou uma mensagem que não é deste QR code. Se foi você, envie de novo.'); }
           }
           if (onStatus && Date.now() - badShown > 10000) onStatus('Esperando o celular…');
@@ -198,9 +202,17 @@ var Celular = (function () {
       x.onerror = x.ontimeout = function () { if (!alive()) return; if (onStatus) onStatus('Sem internet na TV, tentando de novo…'); later(6000); };
       x.send();
     }
+    /* Resposta cifrada para o celular: recebido / adicionado / erro. */
+    var outQ = [], sending = false, seq = 0; // respostas saem uma de cada vez, na ordem
+    function reply(obj) { obj.n = ++seq; var msg = seal(key, obj, topic); if (msg) { outQ.push(msg); flush(); } }
+    function flush() {
+      if (sending || !outQ.length) return; sending = true;
+      var x = new XMLHttpRequest(), done = function () { sending = false; flush(); };
+      try { x.open('POST', RELAY + topic, true); x.timeout = 10000; x.onload = x.onerror = x.ontimeout = done; x.send(outQ.shift()); } catch (e) { done(); }
+    }
     later(400);
     return PAGE + topic + '.' + b64e(key);
   }
   function stop() { sess++; if (timer) clearTimeout(timer); timer = null; }
-  return { start: start, stop: stop, drawQR: drawQR, qr: qr, seal: seal, open: open, sha256: sha256, b64e: b64e, b64d: b64d };
+  return { start: start, stop: stop, drawQR: drawQR, qr: qr, seal: seal, open: open, clean: clean, sha256: sha256, hmac: hmac, b64e: b64e, b64d: b64d, utf8: utf8 };
 })();

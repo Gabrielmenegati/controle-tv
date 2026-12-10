@@ -45,15 +45,20 @@ h1{font:700 2.125rem/1.1 var(--display);letter-spacing:-.022em;margin:18px 4px 8
 .msg{min-height:22px;margin:14px 4px 0;font-size:.9375rem;color:var(--fg-2);text-align:center}
 .msg.err{color:var(--danger)}
 .done{display:none;text-align:center;padding-top:16vh}
-.done .ring{width:84px;height:84px;margin:0 auto 22px;border-radius:50%;background:rgba(48,209,88,.16);display:flex;align-items:center;justify-content:center}
-.done svg{width:42px;height:42px;stroke:var(--ok);fill:none;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.done .ring{width:84px;height:84px;margin:0 auto 22px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:rgba(10,132,255,.16)}
+.done .ring svg{width:42px;height:42px;fill:none;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;display:none}
+.ring.ok{background:rgba(48,209,88,.16)}.ring.ok .i-ok{display:block;stroke:var(--ok)}
+.ring.bad{background:rgba(255,69,58,.16)}.ring.bad .i-bad{display:block;stroke:var(--danger)}
+.i-wait{display:none;width:34px;height:34px;border-radius:50%;border:3px solid rgba(10,132,255,.3);border-top-color:var(--accent);animation:spin 1s linear infinite}
+.ring.wait .i-wait{display:block}
+@keyframes spin{to{transform:rotate(360deg)}}
 .done h1{margin:0 0 10px}
 .done p{color:var(--fg-2);margin:0 0 30px}
 .ghost{background:var(--group);color:var(--accent)}
 body.ok form{display:none}body.ok .done{display:block}
 .bad{padding-top:14vh;text-align:center}
 .bad p{color:var(--fg-2)}
-@media (prefers-reduced-motion:reduce){.send{transition:none}}
+@media (prefers-reduced-motion:reduce){.send{transition:none}.i-wait{animation-duration:3s}}
 </style>
 </head>
 <body>
@@ -81,10 +86,10 @@ body.ok form{display:none}body.ok .done{display:block}
   </form>
 
   <section class="done" aria-live="polite">
-    <div class="ring"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
-    <h1>Enviado!</h1>
-    <p>Olhe a TV: a lista aparece lá em alguns segundos.</p>
-    <button class="send ghost" id="again" type="button">Enviar outra lista</button>
+    <div class="ring wait" id="ring"><svg class="i-ok" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><svg class="i-bad" viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg><span class="i-wait"></span></div>
+    <h1 id="dh">Enviado</h1>
+    <p id="dp">Esperando a TV confirmar…</p>
+    <p class="foot">Para enviar outra lista, abra o QR code de novo na TV.</p>
   </section>
 </main>
 <script src="celular.js"></script>
