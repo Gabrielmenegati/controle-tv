@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#000000">
 <meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src https://ntfy.sh; img-src 'self'; base-uri 'none'; form-action 'none'">
 <link rel="apple-touch-icon" href="icon.png">
 <title>Enviar lista</title>
 <style>
@@ -36,6 +37,7 @@ h1{font:700 2.125rem/1.1 var(--display);letter-spacing:-.022em;margin:18px 4px 8
 .row span{flex:none;width:86px;color:var(--fg)}
 .row input{flex:1;min-width:0;height:48px;padding:0 16px 0 4px;border:0;background:none;color:var(--fg);font:inherit;outline:none}
 .row input::placeholder{color:var(--fg-3)}
+.eye{flex:none;height:48px;padding:0 16px;border:0;background:none;color:var(--accent);font:inherit;cursor:pointer}
 .foot{font-size:.8125rem;color:var(--fg-2);margin:0 16px 26px}
 .send{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;height:52px;border:0;border-radius:14px;background:var(--accent);color:#fff;font:600 1.0625rem var(--font);cursor:pointer;transition:transform .08s ease-out,opacity .2s}
 .send:active{transform:scale(.97)}
@@ -70,7 +72,7 @@ body.ok form{display:none}body.ok .done{display:block}
     <div class="label">Servidor (Xtream)</div>
     <div class="group">
       <label class="row"><span>Usuário</span><input id="us" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Opcional"></label>
-      <label class="row"><span>Senha</span><input id="pw" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Opcional"></label>
+      <label class="row"><span>Senha</span><input id="pw" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Opcional"><button type="button" class="eye" id="eye" aria-pressed="false">Mostrar</button></label>
     </div>
     <p class="foot">Deixe em branco se o link já tiver usuário e senha.</p>
 
@@ -86,35 +88,6 @@ body.ok form{display:none}body.ok .done{display:block}
   </section>
 </main>
 <script src="celular.js"></script>
-<script>
-(function () {
-  var h = location.hash.slice(1).split('.'), topic = h[0], key;
-  try { key = /^sp[A-Za-z0-9]{10,}$/.test(topic) && h[1] ? Celular.b64d(h[1]) : null; } catch (e) { key = null; }
-  if (!key || key.length !== 16) {
-    document.getElementById('app').innerHTML = '<div class="bad"><h1>Abra pelo QR code</h1><p>No Still Player, vá em Minhas listas → Adicionar pelo celular e aponte a câmera do iPhone para o QR code da TV.</p></div>';
-    return;
-  }
-  history.replaceState(null, '', location.pathname); // tira a chave da barra de endereço depois de lida
-  var f = document.getElementById('f'), go = document.getElementById('go'), m = document.getElementById('m');
-  function say(t, err) { m.textContent = t; m.className = 'msg' + (err ? ' err' : ''); }
-  f.addEventListener('submit', function (e) {
-    e.preventDefault();
-    var url = document.getElementById('u').value.trim(), user = document.getElementById('us').value.trim(), pass = document.getElementById('pw').value.trim(), name = document.getElementById('n').value.trim();
-    if (!url) { say('Cole o link da lista ou do servidor.', true); document.getElementById('u').focus(); return; }
-    if ((user && !pass) || (!user && pass)) { say('Para servidor, preencha usuário e senha.', true); return; }
-    go.disabled = true; say('Enviando…');
-    var x = new XMLHttpRequest();
-    x.open('POST', 'https://ntfy.sh/' + topic, true); x.timeout = 15000;
-    x.onload = function () {
-      go.disabled = false;
-      if (x.status >= 200 && x.status < 300) { say(''); f.reset(); document.body.classList.add('ok'); }
-      else say('Não deu para enviar (erro ' + x.status + '). Tente de novo.', true);
-    };
-    x.onerror = x.ontimeout = function () { go.disabled = false; say('Sem internet no celular. Confira a conexão e tente de novo.', true); };
-    x.send(Celular.seal(key, { url: url, user: user, pass: pass, name: name }));
-  });
-  document.getElementById('again').addEventListener('click', function () { document.body.classList.remove('ok'); document.getElementById('u').focus(); });
-})();
-</script>
+<script src="l.js"></script>
 </body>
 </html>

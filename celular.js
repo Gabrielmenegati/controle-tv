@@ -54,16 +54,25 @@ var Celular = (function () {
   function utf8(s) { var u = unescape(encodeURIComponent(s)), b = []; for (var i = 0; i < u.length; i++) b.push(u.charCodeAt(i)); return b; }
   function fromUtf8(b) { return decodeURIComponent(escape(String.fromCharCode.apply(null, b))); }
   function rnd(n) { var a = new Uint8Array(n); crypto.getRandomValues(a); return Array.prototype.slice.call(a); }
-  /* Mensagem = nonce(12) + dados cifrados + selo(16). O selo garante que veio de quem tem a chave. */
-  function open(key, msg) {
-    var b = b64d(msg); if (b.length < 29) return null;
-    var nonce = b.slice(0, 12), ct = b.slice(12, b.length - 16), tag = b.slice(b.length - 16);
-    if (!eq(hmac(key, nonce.concat(ct)).slice(0, 16), tag)) return null;
-    try { return JSON.parse(fromUtf8(stream(key, nonce, ct))); } catch (e) { return null; }
+  /* Mensagem = nonce(12) + dados cifrados + selo(16). Uma subchave cifra, outra sela; o selo também cobre o canal,
+     então a mensagem só vale para esta TV e esta sessão. O texto vai completado até 512 bytes para não revelar o tamanho da senha. */
+  function keys(key) { return { e: hmac(key, utf8('cifra')), m: hmac(key, utf8('selo')) }; }
+  function open(key, msg, topic) {
+    var b; try { b = b64d(msg); } catch (e) { return null; }
+    if (b.length < 29 || b.length > 3000) return null;
+    var k = keys(key), nonce = b.slice(0, 12), ct = b.slice(12, b.length - 16), tag = b.slice(b.length - 16);
+    if (!eq(hmac(k.m, utf8(topic).concat(nonce, ct)).slice(0, 16), tag)) return null;
+    try { return JSON.parse(fromUtf8(stream(k.e, nonce, ct)).replace(/\s+$/, '')); } catch (e) { return null; }
   }
-  function seal(key, obj) {
-    var nonce = rnd(12), ct = stream(key, nonce, utf8(JSON.stringify(obj)));
-    return b64e(nonce.concat(ct, hmac(key, nonce.concat(ct)).slice(0, 16)));
+  function seal(key, obj, topic) {
+    var pt = utf8(JSON.stringify(obj)); while (pt.length < 512) pt.push(32);
+    var k = keys(key), nonce = rnd(12), ct = stream(k.e, nonce, pt);
+    return b64e(nonce.concat(ct, hmac(k.m, utf8(topic).concat(nonce, ct)).slice(0, 16)));
+  }
+  /* Só aceita texto curto nos campos; qualquer coisa estranha vira vazio. */
+  function clean(d) {
+    if (!d || typeof d.url !== 'string' || !d.url.trim() || d.url.length > 2048) return null;
+    return { url: d.url, user: typeof d.user === 'string' ? d.user.slice(0, 256) : '', pass: typeof d.pass === 'string' ? d.pass.slice(0, 256) : '', name: typeof d.name === 'string' ? d.name.slice(0, 40) : '' };
   }
 
   /* ---------- QR code (modo byte, correção M, versões 1 a 10) ---------- */
@@ -158,28 +167,40 @@ var Celular = (function () {
   }
 
   /* ---------- sessão: gera canal e chave, busca mensagens enquanto a tela estiver aberta ---------- */
-  var timer = null, seen = {};
-  function start(onList, onStatus) {
+  var timer = null, seen = {}, sess = 0;
+  var LIFE = 10 * 60 * 1000; // a janela do QR vale 10 minutos; depois disso a TV para de ouvir
+  function start(onList, onStatus, onExpire) {
     stop();
-    var key = rnd(16), topic = 'sp' + b64e(rnd(15)).replace(/[-_]/g, 'x'), since = Math.floor(Date.now() / 1000) - 5;
+    var me = ++sess, t0 = Date.now(), key = rnd(16), topic = 'sp' + b64e(rnd(15)).replace(/[-_]/g, 'x'), since = 'all', badShown = 0;
+    function alive() { return me === sess; }
+    function later(ms) { if (alive()) timer = setTimeout(poll, ms); }
     function poll() {
+      if (!alive()) return;
+      if (Date.now() - t0 > LIFE) { stop(); if (onExpire) onExpire(); return; }
       var x = new XMLHttpRequest();
       x.open('GET', RELAY + topic + '/json?poll=1&since=' + since, true); x.timeout = 10000;
       x.onload = function () {
-        if (x.status === 200) (x.responseText || '').split('\n').forEach(function (l) {
-          if (!l) return; var ev; try { ev = JSON.parse(l); } catch (e) { return; }
-          if (ev.event !== 'message' || seen[ev.id]) return; seen[ev.id] = 1;
-          var data = open(key, (ev.message || '').trim());
-          if (data && data.url) onList(data); else if (onStatus) onStatus('Recebi uma mensagem que não deu para ler. Tente enviar de novo.');
-        });
-        if (timer) timer = setTimeout(poll, 3000);
+        if (!alive()) return;
+        if (x.status === 200) {
+          var lines = (x.responseText || '').split('\n'), n = 0;
+          for (var i = 0; i < lines.length && n < 20; i++) {
+            var ev; try { ev = JSON.parse(lines[i]); } catch (e) { continue; }
+            if (!ev || ev.event !== 'message' || seen[ev.id]) continue;
+            seen[ev.id] = 1; since = ev.id; n++;
+            var data = clean(open(key, String(ev.message || '').trim(), topic));
+            if (data) { stop(); onList(data); return; }
+            if (onStatus && Date.now() - badShown > 10000) { badShown = Date.now(); onStatus('Chegou uma mensagem que não é deste QR code. Se foi você, envie de novo.'); }
+          }
+          if (onStatus) onStatus('Esperando o celular…');
+          later(3000);
+        } else { if (onStatus) onStatus('O serviço de envio não respondeu, tentando de novo…'); later(6000); }
       };
-      x.onerror = x.ontimeout = function () { if (onStatus) onStatus('Sem conexão com a internet, tentando de novo…'); if (timer) timer = setTimeout(poll, 5000); };
+      x.onerror = x.ontimeout = function () { if (!alive()) return; if (onStatus) onStatus('Sem internet na TV, tentando de novo…'); later(6000); };
       x.send();
     }
-    timer = setTimeout(poll, 500);
+    later(400);
     return PAGE + topic + '.' + b64e(key);
   }
-  function stop() { if (timer) clearTimeout(timer); timer = null; }
+  function stop() { sess++; if (timer) clearTimeout(timer); timer = null; }
   return { start: start, stop: stop, drawQR: drawQR, qr: qr, seal: seal, open: open, sha256: sha256, b64e: b64e, b64d: b64d };
 })();
