@@ -17,7 +17,7 @@
   function waitTV(sinceId) {
     var t0 = Date.now(), since = sinceId, seen = {}, last = 'enviado', top = 0;
     (function poll() {
-      if (Date.now() - t0 > (last === "baixando" ? 420000 : 180000)) { /* baixando lista grande pode levar minutos */ if (last !== 'ok' && last !== 'erro') state('A TV não respondeu', 'Confira se a janela do QR code ainda está aberta na TV e envie de novo.', 'bad'); return; }
+      if (Date.now() - t0 > (last === "baixando" ? 420000 : 180000)) { /* baixando lista grande pode levar minutos */ if (last !== 'ok' && last !== 'erro') state('A TV não respondeu', last === 'baixando' ? 'A TV pode ainda estar terminando: confira em Minhas listas na TV antes de enviar de novo.' : 'Confira se a janela do QR code ainda está aberta na TV e envie de novo.', 'bad'); return; }
       var x = new XMLHttpRequest();
       x.open('GET', 'https://ntfy.sh/' + topic + '/json?poll=1&since=' + since, true); x.timeout = 10000;
       x.onload = function () {
