@@ -191,8 +191,8 @@ var Celular = (function () {
             if (data) { stop(); onList(data); return; }
             if (onStatus && Date.now() - badShown > 10000) { badShown = Date.now(); onStatus('Chegou uma mensagem que não é deste QR code. Se foi você, envie de novo.'); }
           }
-          if (onStatus) onStatus('Esperando o celular…');
-          later(3000);
+          if (onStatus && Date.now() - badShown > 10000) onStatus('Esperando o celular…');
+          later(5000); // a cada 5 s: fica dentro do limite gratuito do ntfy.sh
         } else { if (onStatus) onStatus('O serviço de envio não respondeu, tentando de novo…'); later(6000); }
       };
       x.onerror = x.ontimeout = function () { if (!alive()) return; if (onStatus) onStatus('Sem internet na TV, tentando de novo…'); later(6000); };
