@@ -253,7 +253,7 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
   var NAME = 'Controle iPhone';
   function load(k, d) { try { var v = localStorage.getItem('tvremote.' + k); return v == null ? d : v; } catch (e) { return d; } }
   function store(k, v) { try { localStorage.setItem('tvremote.' + k, v); } catch (e) {} }
-  var ip = load('ip', '10.1.1.84'), token = load('token', '');
+  var ip = load('ip', '10.1.1.134'), token = load('token', '');
   var ws = null, ready = false, failures = 0, waitT = null;
   var $ = function (id) { return document.getElementById(id); };
   var statusEl = $('status'), stext = $('stext'), help = $('help');
