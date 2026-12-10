@@ -74,9 +74,12 @@ var Celular = (function () {
     return b64e(nonce.concat(ct, hmac(k.m, utf8(topic).concat(nonce, ct)).slice(0, 16)));
   }
   /* Só aceita texto curto nos campos; qualquer coisa estranha vira vazio. */
+  /* Mesmos limites nas duas pontas: o celular confere antes de enviar e a TV recusa (não corta) o que passar disso. */
+  var LIM = { url: 2048, user: 256, pass: 256, name: 40 };
+  function tooLong(d) { for (var k in LIM) if (typeof d[k] === 'string' && d[k].length > LIM[k]) return k; return ''; }
   function clean(d) {
-    if (!d || typeof d.url !== 'string' || !d.url.trim() || d.url.length > 2048) return null;
-    return { url: d.url, user: typeof d.user === 'string' ? d.user.slice(0, 256) : '', pass: typeof d.pass === 'string' ? d.pass.slice(0, 256) : '', name: typeof d.name === 'string' ? d.name.slice(0, 40) : '' };
+    if (!d || typeof d.url !== 'string' || !d.url.trim() || tooLong(d)) return null;
+    return { url: d.url, user: typeof d.user === 'string' ? d.user : '', pass: typeof d.pass === 'string' ? d.pass : '', name: typeof d.name === 'string' ? d.name : '' };
   }
 
   /* ---------- QR code (modo byte, correção M, versões 1 a 10) ---------- */
@@ -205,14 +208,17 @@ var Celular = (function () {
     /* Resposta cifrada para o celular: recebido / adicionado / erro. */
     var outQ = [], sending = false, seq = 0; // respostas saem uma de cada vez, na ordem
     function reply(obj) { obj.n = ++seq; var msg = seal(key, obj, topic); if (msg) { outQ.push(msg); flush(); } }
+    var tries = 0;
     function flush() {
       if (sending || !outQ.length) return; sending = true;
-      var x = new XMLHttpRequest(), done = function () { sending = false; flush(); };
-      try { x.open('POST', RELAY + topic, true); x.timeout = 10000; x.onload = x.onerror = x.ontimeout = done; x.send(outQ.shift()); } catch (e) { done(); }
+      var x = new XMLHttpRequest(), msg = outQ[0];
+      function ok() { outQ.shift(); tries = 0; sending = false; flush(); }
+      function fail() { sending = false; if (++tries >= 4) { ok(); return; } setTimeout(flush, 1500 * tries); } // tenta 4 vezes (1,5 s · 3 s · 4,5 s)
+      try { x.open('POST', RELAY + topic, true); x.timeout = 10000; x.onload = function () { if (x.status >= 200 && x.status < 300) ok(); else fail(); }; x.onerror = x.ontimeout = fail; x.send(msg); } catch (e) { fail(); }
     }
     later(400);
     return PAGE + topic + '.' + b64e(key);
   }
   function stop() { sess++; if (timer) clearTimeout(timer); timer = null; }
-  return { start: start, stop: stop, drawQR: drawQR, qr: qr, seal: seal, open: open, clean: clean, sha256: sha256, hmac: hmac, b64e: b64e, b64d: b64d, utf8: utf8 };
+  return { start: start, stop: stop, drawQR: drawQR, qr: qr, seal: seal, open: open, clean: clean, tooLong: tooLong, LIM: LIM, sha256: sha256, hmac: hmac, b64e: b64e, b64d: b64d, utf8: utf8 };
 })();

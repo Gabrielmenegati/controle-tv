@@ -17,7 +17,7 @@
   function waitTV(sinceId) {
     var t0 = Date.now(), since = sinceId, seen = {}, last = 'enviado', top = 0;
     (function poll() {
-      if (Date.now() - t0 > 180000) { if (last !== 'ok' && last !== 'erro') state('A TV não respondeu', 'Confira se a janela do QR code ainda está aberta na TV e envie de novo.', 'bad'); return; }
+      if (Date.now() - t0 > (last === "baixando" ? 420000 : 180000)) { /* baixando lista grande pode levar minutos */ if (last !== 'ok' && last !== 'erro') state('A TV não respondeu', 'Confira se a janela do QR code ainda está aberta na TV e envie de novo.', 'bad'); return; }
       var x = new XMLHttpRequest();
       x.open('GET', 'https://ntfy.sh/' + topic + '/json?poll=1&since=' + since, true); x.timeout = 10000;
       x.onload = function () {
@@ -27,7 +27,7 @@
           var d = Celular.open(key, String(ev.message || '').trim(), topic);
           if (!d || !d.ack) return; // a própria mensagem ou algo que não é da TV
           if ((d.n || 0) <= top || /^(ok|erro|recusada)$/.test(last)) return; // resposta antiga ou já terminou
-          top = d.n || top; last = d.ack;
+          top = d.n || top; last = d.ack; t0 = Date.now(); // cada resposta da TV renova o prazo
           if (d.ack === 'recebido') state('A TV recebeu!', 'Confirme “Adicionar” na TV com o controle.', 'wait');
           else if (d.ack === 'baixando') state('Baixando a lista na TV…', 'Listas grandes podem levar um minuto.', 'wait');
           else if (d.ack === 'ok') state('Lista adicionada!', 'Está pronta na TV' + (d.msg ? ': ' + d.msg : '') + '.', 'ok');
@@ -48,6 +48,8 @@
     if (!url) { say('Cole o link da lista ou do servidor.', true); document.getElementById('u').focus(); return; }
     if (/^[a-z][a-z0-9+.-]*:/i.test(url) && !/^https?:\/\//i.test(url)) { say('O link precisa começar com http:// ou https://.', true); return; }
     if ((user && !pass) || (!user && pass)) { say('Para servidor, preencha usuário e senha.', true); return; }
+    var big = Celular.tooLong({ url: url, user: user, pass: pass, name: name });
+    if (big) { say({ url: 'O link', user: 'O usuário', pass: 'A senha', name: 'O nome' }[big] + ' tem mais de ' + Celular.LIM[big] + ' caracteres. Confira se colou certo.', true); return; }
     var msg = Celular.seal(key, { url: url, user: user, pass: pass, name: name }, topic);
     if (!msg) { say('O link é grande demais para enviar por aqui. Use um link mais curto ou digite na TV.', true); return; }
     go.disabled = true; say('Enviando…');
