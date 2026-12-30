@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#000000">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src https://ntfy.sh; img-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self' https://ntfy.sh https://ntfy.envs.net https://ntfy.adminforge.de; img-src 'self'; base-uri 'none'; form-action 'none'">
 <link rel="apple-touch-icon" href="icon.png">
-<title>Enviar lista</title>
+<title>Still Player</title>
 <style>
 /* Uma coluna: título, os campos em um cartão agrupado (como os Ajustes do iPhone), um botão grande embaixo. */
 :root{
@@ -18,6 +18,7 @@
   --fg-2:rgba(235,235,245,.62);
   --fg-3:rgba(235,235,245,.52);
   --accent:#0a84ff;
+  --btn:#0071e3;
   --ok:#30d158;
   --danger:#ff453a;
   --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",system-ui,sans-serif;
@@ -34,39 +35,60 @@ h1{font:700 2.125rem/1.1 var(--display);letter-spacing:-.022em;margin:18px 4px 8
 .group{background:var(--group);border-radius:12px;overflow:hidden;margin-bottom:8px}
 .row{display:flex;align-items:center;min-height:48px;padding-left:16px}
 .row+.row{box-shadow:inset 16px 1px 0 var(--group),inset 0 1px 0 var(--sep)}
+.row:focus-within{box-shadow:inset 0 0 0 2px var(--accent);border-radius:12px}
 .row span{flex:none;width:82px;color:var(--fg)}
 .row input{flex:1;min-width:0;height:48px;padding:0 16px 0 8px;border:0;background:none;color:var(--fg);font:inherit;outline:none}
 .row input::placeholder{color:var(--fg-3)}
 .eye{flex:none;height:48px;padding:0 16px;border:0;background:none;color:var(--accent);font:inherit;cursor:pointer}
 .foot{font-size:.8125rem;color:var(--fg-2);margin:0 16px 26px}
-.send{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;height:52px;border:0;border-radius:14px;background:var(--accent);color:#fff;font:600 1.0625rem var(--font);cursor:pointer;transition:transform .08s ease-out,opacity .2s}
+.send{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;height:52px;border:0;border-radius:14px;background:var(--btn);color:#fff;font:600 1.0625rem var(--font);cursor:pointer;transition:transform .08s ease-out,opacity .2s}
+.send:focus-visible,.eye:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .send:active{transform:scale(.97)}
 .send[disabled]{opacity:.45}
 .msg{min-height:22px;margin:14px 4px 0;font-size:.9375rem;color:var(--fg-2);text-align:center}
 .msg.err{color:var(--danger)}
-.done{display:none;text-align:center;padding-top:16vh}
-.done .ring{width:84px;height:84px;margin:0 auto 22px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:rgba(10,132,255,.16)}
-.done .ring svg{width:42px;height:42px;fill:none;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;display:none}
-.ring.ok{background:rgba(48,209,88,.16)}.ring.ok .i-ok{display:block;stroke:var(--ok)}
-.ring.bad{background:rgba(255,69,58,.16)}.ring.bad .i-bad{display:block;stroke:var(--danger)}
-.i-wait{display:none;width:34px;height:34px;border-radius:50%;border:3px solid rgba(10,132,255,.3);border-top-color:var(--accent);animation:spin 1s linear infinite}
-.ring.wait .i-wait{display:block}
+.ap{display:flex;align-items:center;gap:14px;background:var(--group);border-radius:14px;padding:14px 16px;margin:0 0 24px}
+.ap svg{flex:none;width:34px;height:34px;fill:none;stroke:var(--accent);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.ap b{display:block;font-weight:600;overflow-wrap:anywhere}.ap small{color:var(--fg-2);font-size:.8125rem}
+[data-t]{display:none}
+body[data-tela=sem] [data-t~=sem],body[data-tela=oi] [data-t~=oi],body[data-tela=cod] [data-t~=cod],body[data-tela=lig] [data-t~=lig],body[data-tela=fim] [data-t~=fim]{display:block}
+#cod{width:100%;height:84px;border:0;border-radius:14px;background:var(--group);color:var(--fg);font:600 2.75rem var(--display);letter-spacing:.35em;text-align:center;padding-left:.35em;outline:none;margin-bottom:18px}
+#cod:focus{box-shadow:0 0 0 2px var(--accent)}
+.i-wait{width:34px;height:34px;margin:10vh auto 18px;border-radius:50%;border:3px solid rgba(10,132,255,.3);border-top-color:var(--accent);animation:spin 1s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
-.done h1{margin:0 0 10px}
-.done p{color:var(--fg-2);margin:0 0 30px}
-.ghost{background:var(--group);color:var(--accent)}
-body.ok form{display:none}body.ok .done{display:block}
+#env{list-style:none;margin:26px 0 0}#env:empty{display:none}
+#env li{background:var(--group);border-radius:12px;padding:12px 16px;margin-bottom:8px}
+#env b{display:block;font-weight:600;overflow-wrap:anywhere}#env span{font-size:.9375rem;color:var(--fg-2)}
+#env .ok span{color:var(--ok)}#env .erro span,#env .mudo span{color:var(--danger)}
+.ghost{background:var(--group);color:var(--accent);margin-top:14px}[hidden]{display:none!important}
 .bad{padding-top:14vh;text-align:center}
 .bad p{color:var(--fg-2)}
 @media (prefers-reduced-motion:reduce){.send{transition:none}.i-wait{animation-duration:3s}}
 </style>
 </head>
-<body>
+<body data-tela="oi">
 <main id="app">
-  <form id="f" autocomplete="off" novalidate>
-    <h1>Enviar lista para a TV</h1>
-    <p class="lead">Os dados vão cifrados direto para o Still Player que mostrou o QR code. Ninguém no caminho consegue ler.</p>
+  <div class="bad" data-t="sem"><h1>Abra pelo QR code</h1><p>No Still Player, vá em Minhas listas → Adicionar pelo celular e aponte a câmera do celular para o QR code.</p></div>
 
+  <h1 data-t="oi cod lig"><span data-o>Listas para {o}</span></h1>
+  <div data-t="oi cod lig"><div class="ap"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M9 20h6"/></svg><div><b id="apn"></b><small id="apid"></small></div></div></div>
+
+  <section data-t="oi">
+    <div class="i-wait" aria-hidden="true"></div>
+    <p class="msg" id="mo" role="status" aria-live="polite"></p>
+    <button class="send ghost" id="denovo" type="button" hidden>Tentar de novo</button>
+  </section>
+
+  <form id="fc" data-t="cod" autocomplete="off" novalidate>
+    <p class="lead" data-o>Digite o código de 4 números que apareceu {no}.</p>
+    <input id="cod" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" aria-label="Código de 4 números">
+    <button class="send" id="gc" type="submit">Conectar</button>
+    <p class="msg" id="mc" role="status" aria-live="polite"></p>
+  </form>
+
+  <section data-t="lig">
+  <form id="f" autocomplete="off" novalidate>
+    <p class="lead">Conectado. Mande quantas listas quiser: elas entram sozinhas.</p>
     <div class="label">Lista</div>
     <div class="group">
       <label class="row"><span>Link</span><input id="u" type="url" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="http://… da lista ou do servidor" required></label>
@@ -81,16 +103,14 @@ body.ok form{display:none}body.ok .done{display:block}
     </div>
     <p class="foot">Deixe em branco se o link já tiver usuário e senha.</p>
 
-    <button class="send" id="go" type="submit">Enviar para a TV</button>
+    <button class="send" id="go" type="submit" data-o>Enviar para {o}</button>
     <p class="msg" id="m" role="status" aria-live="polite"></p>
   </form>
-
-  <section class="done" aria-live="polite">
-    <div class="ring wait" id="ring"><svg class="i-ok" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><svg class="i-bad" viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg><span class="i-wait"></span></div>
-    <h1 id="dh">Enviado</h1>
-    <p id="dp">Esperando a TV confirmar…</p>
-    <p class="foot">Para enviar outra lista, abra o QR code de novo na TV.</p>
+  <ul id="env" aria-live="polite"></ul>
+  <button class="send ghost" id="sair" type="button">Desconectar</button>
   </section>
+
+  <div class="bad" data-t="fim"><h1 id="fh"></h1><p id="fp"></p></div>
 </main>
 <script src="celular.js"></script>
 <script src="l.js"></script>

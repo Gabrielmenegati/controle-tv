@@ -1,10 +1,26 @@
 /* Still Player — adicionar lista pelo celular.
-   A TV mostra um QR code com um canal aleatório e uma chave secreta. O celular abre a página,
-   cifra os dados da lista com essa chave e manda pelo ntfy.sh; a TV busca, decifra e adiciona.
-   A chave fica só depois do # do link (nunca vai para servidor nenhum), então o ntfy.sh só vê dados embaralhados. */
+   O aparelho mostra um QR code com um canal aleatório e uma chave de entrada. O celular abre a página, os dois combinam
+   uma chave nova, a pessoa digita o código que aparece na tela e manda as listas cifradas por um serviço grátis de recados.
+   A chave fica só depois do # do link (nunca vai para servidor nenhum), então o serviço só vê dados embaralhados.
+   Este arquivo é o mesmo na TV, no tablet, no notebook e na página do celular. */
 var Celular = (function () {
-  var PAGE = 'https://gabrielmenegati.github.io/controle-tv/l.html#';
-  var RELAY = 'https://ntfy.sh/';
+  var PAGE = 'https://gabrielmenegati.github.io/controle-tv/l.html';
+  /* Serviços grátis e iguais entre si: o aparelho usa o primeiro que aceitar envio desta internet. */
+  var RELAYS = ['https://ntfy.envs.net/', 'https://ntfy.adminforge.de/', 'https://ntfy.sh/'], LOCAL_WIFI = 9;
+  var LOCAL = !!(window.AndroidApp && AndroidApp.casa && window.SP_CASA), PC = !!window.SP_PC;
+  /* Manda ou busca recados. cb(status, texto); status 0 = sem conexão. */
+  function pedir(metodo, r, topic, dado, cb) {
+    if (r === LOCAL_WIFI && LOCAL) { SP_CASA(metodo === 'POST' ? '/qr/mandar' : '/qr/ler', { canal: topic, dado: dado }, function (x) { cb(x.erro ? 500 : 200, x.texto || ''); }); return; }
+    var x = new XMLHttpRequest(), foi = false, base = r === LOCAL_WIFI ? (PC ? '/qr/' : '/r/') : RELAYS[r];
+    function fim(s, m) { if (!foi) { foi = true; cb(s, m); } }
+    try {
+      x.open(metodo, base + topic + (metodo === 'POST' ? '' : '/json?poll=1&since=' + dado), true); x.timeout = 9000;
+      x.onprogress = function (e) { if (e.loaded > 1e6) { fim(0, ''); x.abort(); } }; // um serviço com defeito não enche a memória
+      x.onload = function () { fim(x.status, String(x.responseText || '').slice(-1e6)); };
+      x.onerror = x.ontimeout = function () { fim(0, ''); };
+      x.send(metodo === 'POST' ? dado : null);
+    } catch (e) { fim(0, ''); }
+  }
 
   /* ---------- SHA-256 e HMAC (bytes em arrays simples, roda no navegador antigo da TV) ---------- */
   var K256 = [0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2];
@@ -173,52 +189,145 @@ var Celular = (function () {
     for (var y = 0; y < n; y++) for (var x = 0; x < n; x++) if (m[y][x]) g.fillRect((x + q) * px, (y + q) * px, px, px);
   }
 
-  /* ---------- sessão: gera canal e chave, busca mensagens enquanto a tela estiver aberta ---------- */
-  var timer = null, seen = {}, sess = 0;
-  var LIFE = 10 * 60 * 1000; // a janela do QR vale 10 minutos; depois disso a TV para de ouvir
-  function start(onList, onStatus, onExpire) {
-    stop();
-    var me = ++sess, t0 = Date.now(), key = rnd(16), topic = 'sp' + b64e(rnd(15)).replace(/[-_]/g, 'x'), since = 'all', badShown = 0;
-    function alive() { return me === sess; }
-    function later(ms) { if (alive()) timer = setTimeout(poll, ms); }
-    function poll() {
-      if (!alive()) return;
-      if (Date.now() - t0 > LIFE) { stop(); if (onExpire) onExpire(); return; }
-      var x = new XMLHttpRequest();
-      x.open('GET', RELAY + topic + '/json?poll=1&since=' + since, true); x.timeout = 10000;
-      x.onload = function () {
-        if (!alive()) return;
-        if (x.status === 200) {
-          var lines = (x.responseText || '').split('\n'), n = 0;
-          for (var i = 0; i < lines.length && n < 20; i++) {
-            var ev; try { ev = JSON.parse(lines[i]); } catch (e) { continue; }
-            if (!ev || ev.event !== 'message' || seen[ev.id]) continue;
-            seen[ev.id] = 1; since = ev.id; n++;
-            var data = clean(open(key, String(ev.message || '').trim(), topic));
-            if (data) { stop(); onList(data, reply); return; }
-            if (onStatus && Date.now() - badShown > 10000) { badShown = Date.now(); onStatus('Chegou uma mensagem que não é deste QR code. Se foi você, envie de novo.'); }
-          }
-          if (onStatus && Date.now() - badShown > 10000) onStatus('Esperando o celular…');
-          later(5000); // a cada 5 s: fica dentro do limite gratuito do ntfy.sh
-        } else { if (onStatus) onStatus('O serviço de envio não respondeu, tentando de novo…'); later(6000); }
-      };
-      x.onerror = x.ontimeout = function () { if (!alive()) return; if (onStatus) onStatus('Sem internet na TV, tentando de novo…'); later(6000); };
-      x.send();
-    }
-    /* Resposta cifrada para o celular: recebido / adicionado / erro. */
-    var outQ = [], sending = false, seq = 0; // respostas saem uma de cada vez, na ordem
-    function reply(obj) { obj.n = ++seq; var msg = seal(key, obj, topic); if (msg) { outQ.push(msg); flush(); } }
-    var tries = 0;
-    function flush() {
-      if (sending || !outQ.length) return; sending = true;
-      var x = new XMLHttpRequest(), msg = outQ[0];
-      function ok() { outQ.shift(); tries = 0; sending = false; flush(); }
-      function fail() { sending = false; if (++tries >= 4) { ok(); return; } setTimeout(flush, 1500 * tries); } // tenta 4 vezes (1,5 s · 3 s · 4,5 s)
-      try { x.open('POST', RELAY + topic, true); x.timeout = 10000; x.onload = function () { if (x.status >= 200 && x.status < 300) ok(); else fail(); }; x.onerror = x.ontimeout = fail; x.send(msg); } catch (e) { fail(); }
-    }
-    later(400);
-    return PAGE + topic + '.' + b64e(key);
+  /* ---------- troca de chaves X25519 (domínio público, a partir do TweetNaCl) ----------
+     A chave do QR code só serve para o primeiro "oi". Daí em diante celular e aparelho usam uma chave combinada na hora:
+     quem fotografou o QR não consegue ler as listas nem se passar pelo celular. */
+  function gf(a) { var r = new Float64Array(16); if (a) for (var i = 0; i < a.length; i++) r[i] = a[i]; return r; }
+  function vaium(o) { for (var i = 0; i < 16; i++) { o[i] += 65536; var c = Math.floor(o[i] / 65536); o[(i + 1) * (i < 15 ? 1 : 0)] += c - 1 + 37 * (c - 1) * (i === 15 ? 1 : 0); o[i] -= c * 65536; } }
+  function troca(p, q, b) { var c = ~(b - 1); for (var i = 0; i < 16; i++) { var t = c & (p[i] ^ q[i]); p[i] ^= t; q[i] ^= t; } }
+  function soma(o, a, b) { for (var i = 0; i < 16; i++) o[i] = a[i] + b[i]; }
+  function tira(o, a, b) { for (var i = 0; i < 16; i++) o[i] = a[i] - b[i]; }
+  function vezes(o, a, b) { var t = new Float64Array(31), i, j; for (i = 0; i < 16; i++) for (j = 0; j < 16; j++) t[i + j] += a[i] * b[j]; for (i = 0; i < 15; i++) t[i] += 38 * t[i + 16]; for (i = 0; i < 16; i++) o[i] = t[i]; vaium(o); vaium(o); }
+  function inverte(o, x) { var c = gf(x); for (var a = 253; a >= 0; a--) { vezes(c, c, c); if (a !== 2 && a !== 4) vezes(c, c, x); } for (a = 0; a < 16; a++) o[a] = c[a]; }
+  function fecha(n) {
+    var t = gf(n), m = gf(), o = [], i, j, b; vaium(t); vaium(t); vaium(t);
+    for (j = 0; j < 2; j++) { m[0] = t[0] - 0xffed; for (i = 1; i < 15; i++) { m[i] = t[i] - 0xffff - ((m[i - 1] >> 16) & 1); m[i - 1] &= 0xffff; } m[15] = t[15] - 0x7fff - ((m[14] >> 16) & 1); b = (m[15] >> 16) & 1; m[14] &= 0xffff; troca(t, m, 1 - b); }
+    for (i = 0; i < 16; i++) o.push(t[i] & 255, (t[i] >> 8) & 255); return o;
   }
-  function stop() { sess++; if (timer) clearTimeout(timer); timer = null; }
-  return { start: start, stop: stop, drawQR: drawQR, qr: qr, seal: seal, open: open, clean: clean, tooLong: tooLong, LIM: LIM, sha256: sha256, hmac: hmac, b64e: b64e, b64d: b64d, utf8: utf8 };
+  function x25519(n, p) {
+    var z = n.slice(), x = gf(), a = gf([1]), b, c = gf(), d = gf([1]), e = gf(), f = gf(), k121665 = gf([0xdb41, 1]), i, r;
+    z[31] = (n[31] & 127) | 64; z[0] &= 248;
+    for (i = 0; i < 16; i++) x[i] = p[2 * i] + (p[2 * i + 1] << 8); x[15] &= 0x7fff; b = gf(x);
+    for (i = 254; i >= 0; --i) {
+      r = (z[i >>> 3] >>> (i & 7)) & 1; troca(a, b, r); troca(c, d, r);
+      soma(e, a, c); tira(a, a, c); soma(c, b, d); tira(b, b, d); vezes(d, e, e); vezes(f, a, a); vezes(a, c, a); vezes(c, b, e);
+      soma(e, a, c); tira(a, a, c); vezes(b, a, a); tira(c, d, f); vezes(a, c, k121665); soma(a, a, d); vezes(c, c, a); vezes(a, d, f); vezes(d, b, x); vezes(b, e, e);
+      troca(a, b, r); troca(c, d, r);
+    }
+    inverte(c, c); vezes(a, a, c); return fecha(a);
+  }
+  function par() { var s = rnd(32), nove = [9]; while (nove.length < 32) nove.push(0); return { s: s, p: x25519(s, nove) }; }
+  /* Chave da conversa: segredo combinado + chave do QR + canal. null se a outra ponta mandou algo inválido. */
+  function combina(s, p, key, topic) { if (!p || p.length !== 32) return null; var k = x25519(s, p), z = 0; for (var i = 0; i < 32; i++) z |= k[i]; return z ? hmac(k, key.concat(utf8(topic))) : null; }
+
+  /* ---------- conexão com o celular ----------
+     1. O aparelho mostra o QR code. 2. O celular chama ("oi") e os dois combinam a chave. 3. O QR some e aparece um código de 4 números.
+     4. O celular manda o código. 5. Conectado: pode mandar quantas listas quiser, sem confirmar nada no aparelho.
+     Só o primeiro celular que chamar vale; 5 códigos errados encerram. */
+  var timer = null, sess = 0, despede = null, conectado = false;
+  var VIDA_QR = 10 * 60 * 1000, VIDA_LIGADO = 20 * 60 * 1000, VIDA_MAX = 3 * 3600 * 1000; // sem uso a conexão fecha sozinha; nunca passa de 3 h
+  function aleat(n) { return b64e(rnd(n)).replace(/[-_]/g, 'x'); }
+  function novoCodigo() { var r; do { r = rnd(2); r = r[0] * 256 + r[1]; } while (r >= 60000); return ('000' + r % 10000).slice(-4); }
+  function curto(s) { return String(s).slice(0, 24).replace(/[\uD800-\uDBFF]$/, ''); } // não corta um emoji ao meio
+  function aparelho() { // como este aparelho se apresenta para o celular
+    var a = { tipo: LOCAL ? 't' : PC ? 'n' : 'v', nome: '', id: '' };
+    try { a.id = 'MAC ' + webapis.network.getMac().toUpperCase(); } catch (e) {}
+    try { a.nome = webapis.network.getTVName() || ''; } catch (e) {}
+    return a;
+  }
+  /* av: qr(link, aparelho), codigo(numero), ligado(), lista(dados, responde), texto(frase), fim(frase) */
+  function start(av) {
+    stop();
+    var me = ++sess, key = rnd(16), chave = null, eu = null, topic = 'sp' + aleat(15), code = novoCodigo(), erros = 0, nasceu = Date.now();
+    var vence = nasceu + VIDA_QR, r = -1, desde = {}, vistos = {}, volta = 0, outro = 0, ruins = 0, fone = '', fonePub = '', ligado = false, ocupados = {}, ap = aparelho(), usou = Date.now();
+    function vivo() { return me === sess; }
+    function mostra(i, base) {
+      r = i; var info = b64e(utf8(JSON.stringify([ap.tipo, curto(ap.nome), curto(ap.id), i, 2])));
+      av.qr((base || PAGE) + '#' + topic + '.' + b64e(key) + '.' + info, ap); espera(400);
+    }
+    function acabou(frase, ack) { if (vivo()) { stop(ack); av.fim(frase); } }
+    function espera(ms) { if (vivo()) timer = setTimeout(busca, ms); }
+    /* Última palavra para o celular, mesmo com a janela já fechada. */
+    despede = function (ack) {
+      if (r < 0) return; var m = fone && seal(chave, { ack: ack || 'fim', n: ++seq, para: fone }, topic);
+      function fecha() { if (r === LOCAL_WIFI) setTimeout(function () { SP_CASA('/qr/fechar', { canal: topic }, function () {}); }, 4000); } // dá tempo de o celular ler
+      if (m) pedir('POST', r, topic, m, fecha); else fecha();
+    };
+    function busca() {
+      if (!vivo()) return;
+      var ag = Date.now();
+      if (ag > vence || ag > nasceu + VIDA_MAX) { acabou(ligado ? 'A conexão com o celular foi encerrada.' : 'O QR code venceu. Feche e abra de novo.'); return; }
+      // olha também os outros serviços: o celular troca sozinho se o primeiro recusar ou cair
+      var i = r < LOCAL_WIFI && ++volta % (fone && !ruins ? 6 : 3) === 0 ? (r + 1 + outro++ % (RELAYS.length - 1)) % RELAYS.length : r;
+      pedir('GET', i, topic, desde[i] || 'all', function (status, texto) {
+        if (!vivo()) return;
+        if (status === 200) {
+          if (i === r) { if (ruins && !fone) av.texto('Esperando o celular…'); ruins = 0; }
+          texto.split('\n').forEach(function (l) {
+            var ev, d; try { ev = JSON.parse(l); } catch (e) { return; }
+            if (!vivo() || !ev || ev.event !== 'message' || typeof ev.message !== 'string') return;
+            desde[i] = ev.id; var m = ev.message.trim();
+            try { d = (chave && open(chave, m, topic)) || open(key, m, topic); } catch (e) { return; }
+            if (!d || typeof d !== 'object' || d.ack) return;
+            if (vistos[m]) { if (d.f === fone) r = i; return; } // o mesmo recado reenviado: vale uma vez só
+            vistos[m] = 1; try { chegou(d, i, m); } catch (e) {}
+          });
+        } else if (i === r) { ruins++; if (!fone) av.texto(status ? 'O serviço de envio está ocupado, tentando de novo…' : 'Sem conexão, tentando de novo…'); }
+        // devagar quando nada acontece: os serviços grátis limitam os pedidos por casa
+        espera(status === 429 ? 12000 : status !== 200 ? 5000 : r === LOCAL_WIFI ? 1000 : Date.now() - usou < 90000 ? 3000 : 8000);
+      });
+    }
+    function chegou(d, i, m) {
+      if (typeof d.f !== 'string' || !/^[A-Za-z0-9]{8,24}$/.test(d.f)) return;
+      if (d.t === 'oi') {
+        if (fone && (d.f !== fone || d.p !== fonePub)) { if (!ocupados[d.f] && Object.keys(ocupados).length < 5) { ocupados[d.f] = 1; manda({ ack: 'ocupado', para: d.f }, true); } return; }
+        if (!fone) {
+          var p; try { p = b64d(String(d.p)); } catch (e) { return; }
+          eu = par(); chave = combina(eu.s, p, key, topic); if (!chave) return;
+          fone = d.f; fonePub = d.p; vence = Math.max(vence, Date.now() + 5 * 60000); av.codigo(code);
+        }
+        r = i; usou = Date.now(); manda({ ack: 'codigo', p: b64e(eu.p) }, true); return;
+      }
+      if (!fone || d.f !== fone || !open(chave, m, topic)) return; // fora do "oi", só vale com a chave combinada
+      r = i; usou = Date.now();
+      if (d.t === 'cod') {
+        if (ligado) { manda({ ack: 'conectado' }); return; }
+        if (String(d.cod) !== code) {
+          if (++erros >= 5) { acabou('Código errado 5 vezes. Feche e abra de novo para gerar outro.', 'bloqueado'); return; }
+          manda({ ack: 'errado', resta: 5 - erros }); return;
+        }
+        ligado = conectado = true; vence = Date.now() + VIDA_LIGADO; manda({ ack: 'conectado' }); av.ligado(); return;
+      }
+      if (!ligado) return;
+      vence = Date.now() + VIDA_LIGADO;
+      if (d.t === 'tchau') { acabou('O celular desconectou.'); return; }
+      if (d.t !== 'lista' || typeof d.id !== 'string') return;
+      var id = d.id.slice(0, 16), lista = clean(d);
+      if (!lista) { manda({ ack: 'erro', id: id, msg: 'Os dados da lista vieram incompletos.' }); return; }
+      av.lista(lista, function (o) { o.id = id; usou = Date.now(); vence = Date.now() + VIDA_LIGADO; manda(o); });
+    }
+    /* Respostas para o celular: uma de cada vez, na ordem, até conseguir (enquanto a conexão existir). */
+    var fila = [], indo = false, seq = 0, tenta = 0;
+    function manda(o, aberta) { o.n = ++seq; if (!o.para) o.para = fone; var m = seal(aberta ? key : chave, o, topic); if (m) { fila.push(m); escoa(); } }
+    function escoa() {
+      if (indo || !fila.length || !vivo()) return; indo = true;
+      pedir('POST', r === LOCAL_WIFI ? r : (r + (tenta / 3 | 0)) % RELAYS.length, topic, fila[0], function (s) {
+        indo = false;
+        if (s >= 200 && s < 300) { fila.shift(); tenta = 0; escoa(); } else setTimeout(escoa, Math.min(8000, 1500 * ++tenta));
+      });
+    }
+    /* Escolhe o primeiro serviço que aceita envio desta internet; se nenhum aceitar, usa o Wi-Fi da casa (tablet e notebook). */
+    function testa(i) {
+      if (!vivo()) return;
+      if (i >= RELAYS.length) {
+        if (!LOCAL && !PC) { stop(); av.fim('Sem conexão com o serviço de envio. Confira a internet e abra de novo, ou digite a lista aqui.'); return; }
+        SP_CASA('/qr/abrir', { canal: topic }, function (x) { if (!vivo()) return; if (x.link) mostra(LOCAL_WIFI, x.link); else acabou(x.erro || 'Não deu para criar o QR code.'); });
+        return;
+      }
+      pedir('POST', i, topic, seal(key, { ack: 'teste', n: 0 }, topic), function (s) { if (!vivo()) return; if (s >= 200 && s < 300) mostra(i); else testa(i + 1); });
+    }
+    if (LOCAL || PC) SP_CASA('/qr/quem', {}, function (x) { if (x.nome) ap.nome = x.nome; if (x.id) ap.id = x.id; testa(0); }); else testa(0);
+  }
+  function stop(ack) { var d = despede; despede = null; sess++; conectado = false; if (timer) clearTimeout(timer); timer = null; if (d) d(ack); }
+  return { start: start, stop: stop, ligado: function () { return conectado; }, pedir: pedir, RELAYS: RELAYS, drawQR: drawQR, qr: qr, seal: seal, open: open, par: par, combina: combina, x25519: x25519, clean: clean, tooLong: tooLong, LIM: LIM, sha256: sha256, hmac: hmac, b64e: b64e, b64d: b64d, utf8: utf8, fromUtf8: fromUtf8, aleat: aleat };
 })();
