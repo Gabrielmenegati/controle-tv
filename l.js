@@ -27,7 +27,7 @@
     o.f = c.f; usou = Date.now(); var m = Celular.seal(o.t === 'oi' ? key : chave(), o, c.canal), n = 0; if (!m) { cb('grande'); return; }
     (function vai(r) {
       Celular.pedir('POST', r, c.canal, m, function (s) {
-        if (s >= 200 && s < 300) { c.r = r; guarda(); cb(''); return; }
+        if (s >= 200 && s < 300) { c.r = r; rapidas = 6; guarda(); cb(''); return; }
         n++;
         if (r === 9 || c.antigo ? n < 3 : n < SERV * 2) { setTimeout(function () { vai(r === 9 || c.antigo ? r : (r + 1) % SERV); }, n % SERV ? 300 : 1500); return; }
         cb(r === 9 ? (s === 404 ? 'Este QR code já foi fechado. Abra outro ' + N[1] + '.' : 'O celular não alcançou ' + N[0] + '. Confira se os dois estão no mesmo Wi-Fi.')
@@ -35,10 +35,11 @@
       });
     })(c.r);
   }
+  var rapidas = 0; // logo depois de enviar, a resposta vem em segundos: as primeiras consultas são mais seguidas
   var ouvindo = false, outra = false; // uma consulta de cada vez: se pedirem outra no meio, ela sai logo depois desta
   function ouve() {
     clearTimeout(relogio); if (parado) return; if (ouvindo) { outra = true; return; } ouvindo = true;
-    var espera = c.fase !== 'lig' || pendente(), r = c.r !== 9 && !c.antigo && ++volta % 3 === 0 ? (c.r + 1 + (volta / 3 | 0) % (SERV - 1)) % SERV : c.r;
+    var espera = c.fase !== 'lig' || pendente(), curta = rapidas > 0 && rapidas--, r = !curta && c.r !== 9 && !c.antigo && ++volta % 3 === 0 ? (c.r + 1 + (volta / 3 | 0) % (SERV - 1)) % SERV : c.r;
     Celular.pedir('GET', r, c.canal, desde[r] || 'all', function (s, t) {
       ouvindo = false; if (parado) return;
       if (s === 200) { falhas = 0; t.split('\n').forEach(function (l) {
@@ -48,7 +49,7 @@
         try { d = (c.k && Celular.open(chave(), m, c.canal)) || Celular.open(key, m, c.canal); } catch (e) { return; }
         if (!d || !d.ack || d.para !== c.f || parado) return; vistos[m] = 1; usou = Date.now(); recebe(d);
       }); } else if (c.r === 9 && s === 404) { fim('Conexão encerrada', 'Abra o QR code de novo ' + N[1] + ' para conectar.'); return; } else falhas++;
-      confere(); var ja = outra; outra = false; relogio = setTimeout(ouve, s === 429 ? 12000 : ja ? 400 : falhas ? 5000 : c.r === 9 ? 1200 : espera ? 3000 : Date.now() - usou < 60000 ? 5000 : 12000); // devagar quando nada acontece: os serviços grátis limitam os pedidos
+      confere(); var ja = outra; outra = false; relogio = setTimeout(ouve, s === 429 ? 12000 : ja ? 400 : falhas ? 5000 : c.r === 9 ? 1200 : curta && espera ? 1500 : espera ? 3000 : Date.now() - usou < 60000 ? 5000 : 12000); // devagar quando nada acontece: os serviços grátis limitam os pedidos
     });
   }
   document.addEventListener('visibilitychange', function () { if (!document.hidden && !parado) ouve(); }); // voltou de uma ligação ou de outro app
